@@ -145,7 +145,7 @@ Every tool call becomes one GET against the GitHub REST API.
 | `GITHUB_CACHE` | `disk` | Cache backend: `disk`, `memory`, or `off`. |
 | `GITHUB_CACHE_DIR` | platform cache directory | Overrides the disk cache location. |
 | `GITHUB_MCP_DAEMON_PORT` | `41873` | Loopback daemon port. |
-| `GITHUB_MCP_TIMEOUT_MS` | `30000` | Per-request timeout in milliseconds. |
+| `GITHUB_MCP_TIMEOUT_MS` | `30000` | Per-request timeout in milliseconds; per-call `timeout_ms` overrides it. |
 | `GITHUB_MCP_GREP_TIMEOUT_MS` | `2000` | Time budget for regex matching; overruns return `matches_truncated`. |
 | `GITHUB_MCP_MAX_FILE_BYTES` | `262144` | Response text byte ceiling before truncation; per-call `max_bytes` caps it further. |
 | `GITHUB_MCP_EXPOSE_IDENTITY` | unset | `1`/`true`/`yes`/`on` opts identity fields into rate-limit and doctor output. |

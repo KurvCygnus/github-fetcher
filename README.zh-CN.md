@@ -145,7 +145,7 @@ Agent 通过 `tools/list` 拿到每个工具的完整输入 schema. `github_capa
 | `GITHUB_CACHE` | `disk` | 缓存后端: `disk`, `memory` 或 `off`. |
 | `GITHUB_CACHE_DIR` | 平台缓存目录 | 覆盖磁盘缓存位置. |
 | `GITHUB_MCP_DAEMON_PORT` | `41873` | loopback daemon 端口. |
-| `GITHUB_MCP_TIMEOUT_MS` | `30000` | 单次请求超时 (毫秒). |
+| `GITHUB_MCP_TIMEOUT_MS` | `30000` | 单次请求超时 (毫秒); 单次调用的 `timeout_ms` 可覆盖. |
 | `GITHUB_MCP_GREP_TIMEOUT_MS` | `2000` | 正则匹配的时间预算; 超时返回 `matches_truncated`. |
 | `GITHUB_MCP_MAX_FILE_BYTES` | `262144` | 响应文本的字节上限, 超出即截断; 单次调用的 `max_bytes` 可进一步收紧. |
 | `GITHUB_MCP_EXPOSE_IDENTITY` | 未设置 | `1`/`true`/`yes`/`on` 让 rate limit 与 doctor 输出身份字段. |

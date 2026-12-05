@@ -71,7 +71,7 @@ function rateLimitDetails(headers: Headers): Record<string, unknown> {
   return details;
 }
 
-//* Dual placement — details.hint feeds the MCP envelope, the mirrored property feeds direct callers
+//* Dual placement - details.hint feeds the MCP envelope, the mirrored property feeds direct callers
 export function guidedError(
   code: ErrorCode,
   message: string,
