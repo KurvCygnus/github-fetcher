@@ -407,6 +407,7 @@ describe("github_tree 404 recovery hints", () => {
     expect(error.details.hint).toBe(
       'path "src/missing.ts" not found at ref main; entries in src: index.ts, util.ts',
     );
+    expect(error.details.suggestions).toEqual(["src/index.ts", "src/util.ts"]);
     expect(client.apiRaw).toHaveBeenCalledTimes(1);
   });
 
@@ -583,6 +584,75 @@ describe("github_tree glob filtering", () => {
     expect(schema.safeParse({ repo: "o/r", glob: "" }).success).toBe(false);
     expect(schema.safeParse({ repo: "o/r", glob: "a".repeat(201) }).success).toBe(false);
     expect(schema.safeParse({ repo: "o/r", glob: "*.ts" }).success).toBe(true);
+  });
+});
+
+describe("github_tree empty-filter hint", () => {
+  const mixed = {
+    sha: "abc",
+    truncated: false,
+    tree: [
+      { path: "docs/a.md", mode: "100644", type: "blob", size: 1, sha: "d1" },
+      { path: "docs/b.md", mode: "100644", type: "blob", size: 1, sha: "d2" },
+      { path: "src/a.ts", mode: "100644", type: "blob", size: 2, sha: "f1" },
+      { path: "src/b.ts", mode: "100644", type: "blob", size: 2, sha: "f2" },
+      { path: "src/c.ts", mode: "100644", type: "blob", size: 2, sha: "f3" },
+    ],
+  };
+
+  it("hints prose-only when a glob matches zero entries", async () => {
+    const client = rawClient(mixed);
+    const output = await treeTool.handler(
+      { repo: REPO, ref: "main", glob: "nope/*" },
+      { client, config: makeConfig(), authFingerprint: "abc" },
+    );
+    const snapshot = output as { hint?: string; suggestions?: unknown };
+    expect(snapshot.hint).toBe(
+      'no entries matched glob "nope/*" under prefix "repo root"; drop the filter or widen it',
+    );
+    expect("suggestions" in snapshot).toBe(false);
+  });
+
+  it("names the star glob and the prefix when only path_prefix matches nothing", async () => {
+    const client = rawClient(mixed);
+    const output = await treeTool.handler(
+      { repo: REPO, ref: "main", path_prefix: "nope/" },
+      { client, config: makeConfig(), authFingerprint: "abc" },
+    );
+    const snapshot = output as { hint?: string };
+    expect(snapshot.hint).toBe(
+      'no entries matched glob "*" under prefix "nope/"; drop the filter or widen it',
+    );
+  });
+
+  it("quotes both filters when together they match nothing", async () => {
+    const client = rawClient(mixed);
+    const output = await treeTool.handler(
+      { repo: REPO, ref: "main", glob: "src/*.md", path_prefix: "docs/" },
+      { client, config: makeConfig(), authFingerprint: "abc" },
+    );
+    const snapshot = output as { hint?: string };
+    expect(snapshot.hint).toBe(
+      'no entries matched glob "src/*.md" under prefix "docs/"; drop the filter or widen it',
+    );
+  });
+
+  it("adds no hint when an empty result comes without filters", async () => {
+    const client = rawClient({ sha: "abc", truncated: false, tree: [] });
+    const output = await treeTool.handler(
+      { repo: REPO, ref: "main" },
+      { client, config: makeConfig(), authFingerprint: "abc" },
+    );
+    expect("hint" in output).toBe(false);
+  });
+
+  it("keeps summary_only free of the filter hint even with a zero-match glob", async () => {
+    const client = rawClient(mixed);
+    const output = await treeTool.handler(
+      { repo: REPO, ref: "main", summary_only: true, glob: "nope/*" },
+      { client, config: makeConfig(), authFingerprint: "abc" },
+    );
+    expect("hint" in output).toBe(false);
   });
 });
 

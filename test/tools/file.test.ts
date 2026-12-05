@@ -364,8 +364,9 @@ describe("github_file 404 recovery hints", () => {
     expect(error.message).toBe("Not Found");
     expect(error.details.status).toBe(404);
     expect(error.details.hint).toBe(
-      'path "gone.md" not found at ref main; entries in repo root: README.md, src, docs',
+      'path "gone.md" not found at ref main; entries in repo root: README.md, docs, src',
     );
+    expect(error.details.suggestions).toEqual(["README.md", "docs", "src"]);
     expect(client.api).toHaveBeenCalledTimes(1);
   });
 

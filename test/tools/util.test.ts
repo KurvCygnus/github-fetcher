@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cacheKey, readCachedTree } from "../../src/core/cache.js";
 import { GithubError } from "../../src/core/errors.js";
-import { encodePath, matchGlob, notFoundWithHint, parseRepo, truncateText } from "../../src/tools/util.js";
+import { encodePath, matchGlob, notFoundWithHint, parseRepo, rankPaths, truncateText } from "../../src/tools/util.js";
 import { memoryCacheStore, seedCacheTree } from "../helpers.js";
 
 describe("truncateText", () => {
@@ -65,6 +65,40 @@ describe("readCachedTree", () => {
   });
 });
 
+describe("rankPaths", () => {
+  it("ranks an exact match first, then candidates by ascending edit distance", () => {
+    const candidates = ["src/utils/format.ts", "src/index.ts", "src/util.ts", "docs/guide.md"];
+    expect(rankPaths("src/util.ts", candidates, 5)).toEqual([
+      "src/util.ts",
+      "src/index.ts",
+      "src/utils/format.ts",
+      "docs/guide.md",
+    ]);
+  });
+
+  it("keeps the original candidate order when distances tie", () => {
+    const candidates = ["b.ts", "a.ts", "c.ts"];
+    expect(rankPaths("zz.ts", candidates, 3)).toEqual(["b.ts", "a.ts", "c.ts"]);
+  });
+
+  it("subtracts the prefix bonus from candidates the query prefixes", () => {
+    //? "utilxyz" sits farther raw (3 vs 2) yet wins through the floored bonus;
+    //* without the bonus the plain-distance order would keep "utlx" first.
+    const candidates = ["utlx", "utilxyz"];
+    expect(rankPaths("util", candidates, 2)).toEqual(["utilxyz", "utlx"]);
+  });
+
+  it("caps the result at the limit", () => {
+    const candidates = Array.from({ length: 12 }, (_, index) => `f${index}.ts`);
+    expect(rankPaths("f1.ts", candidates, 5)).toEqual(["f1.ts", "f0.ts", "f2.ts", "f3.ts", "f4.ts"]);
+  });
+
+  it("returns fewer entries when candidates run out and handles an empty list", () => {
+    expect(rankPaths("x.ts", ["x.ts"], 5)).toEqual(["x.ts"]);
+    expect(rankPaths("x.ts", [], 5)).toEqual([]);
+  });
+});
+
 describe("notFoundWithHint", () => {
   const base = { authFingerprint: "abc", owner: "octocat", name: "Hello-World", ref: "main" };
   const notFound = () => new GithubError("not_found", "Not Found", { status: 404 });
@@ -88,6 +122,7 @@ describe("notFoundWithHint", () => {
     expect(result.message).toBe("Not Found");
     expect(result.details.hint).toBe("ref main not found; check the branch or tag name");
     expect(result.details.status).toBe(404);
+    expect("suggestions" in result.details).toBe(false);
   });
 
   it("lists repo-root siblings from the cached ref listing", async () => {
@@ -101,8 +136,9 @@ describe("notFoundWithHint", () => {
       path: "gone.md",
     })) as GithubError;
     expect(result.details.hint).toBe(
-      'path "gone.md" not found at ref main; entries in repo root: README.md, src, docs',
+      'path "gone.md" not found at ref main; entries in repo root: README.md, docs, src',
     );
+    expect(result.details.suggestions).toEqual(["README.md", "docs", "src"]);
   });
 
   it("lists parent-directory siblings from the cached dir listing in both path spellings", async () => {
@@ -120,6 +156,7 @@ describe("notFoundWithHint", () => {
     expect(fromRelative.details.hint).toBe(
       'path "src/missing.ts" not found at ref main; entries in src: index.ts, util.ts',
     );
+    expect(fromRelative.details.suggestions).toEqual(["src/index.ts", "src/util.ts"]);
 
     const absolute = memoryCacheStore();
     await seedCacheTree(absolute, "abc", SRC_URL, {
@@ -133,6 +170,7 @@ describe("notFoundWithHint", () => {
     expect(fromAbsolute.details.hint).toBe(
       'path "src/missing.ts" not found at ref main; entries in src: index.ts, util.ts',
     );
+    expect(fromAbsolute.details.suggestions).toEqual(["src/index.ts", "src/util.ts"]);
   });
 
   it("falls back to the root listing when the parent dir is not cached", async () => {
@@ -148,6 +186,7 @@ describe("notFoundWithHint", () => {
     expect(result.details.hint).toBe(
       'path "src/missing.ts" not found at ref main; entries in repo root: src, README.md',
     );
+    expect(result.details.suggestions).toEqual(["src", "README.md"]);
   });
 
   it("finds siblings from a cached recursive root listing when only it is seeded", async () => {
@@ -166,6 +205,7 @@ describe("notFoundWithHint", () => {
     expect(fromNested.details.hint).toBe(
       'path "src/missing.ts" not found at ref main; entries in src: index.ts, util.ts',
     );
+    expect(fromNested.details.suggestions).toEqual(["src/index.ts", "src/util.ts"]);
 
     const topLevel = memoryCacheStore();
     await seedCacheTree(topLevel, "abc", ROOT_RECURSIVE_URL, {
@@ -179,6 +219,7 @@ describe("notFoundWithHint", () => {
     expect(fromTopLevel.details.hint).toBe(
       'path "gone.md" not found at ref main; entries in repo root: README.md, src',
     );
+    expect(fromTopLevel.details.suggestions).toEqual(["README.md", "src"]);
   });
 
   it("prefers the exact dir and root listings over the recursive variant", async () => {
@@ -197,6 +238,7 @@ describe("notFoundWithHint", () => {
     expect(fromDir.details.hint).toBe(
       'path "src/missing.ts" not found at ref main; entries in src: index.ts',
     );
+    expect(fromDir.details.suggestions).toEqual(["src/index.ts"]);
 
     const withRoot = memoryCacheStore();
     await seedCacheTree(withRoot, "abc", ROOT_URL, {
@@ -213,16 +255,21 @@ describe("notFoundWithHint", () => {
     expect(fromRoot.details.hint).toBe(
       'path "gone.md" not found at ref main; entries in repo root: README.md',
     );
+    expect(fromRoot.details.suggestions).toEqual(["README.md"]);
   });
 
   it("returns the original error object when nothing relevant is cached", async () => {
     const error = notFound();
-    expect(
-      await notFoundWithHint(error, { ...base, cache: memoryCacheStore(), path: "gone.md" }),
-    ).toBe(error);
+    const returned = (await notFoundWithHint(error, {
+      ...base,
+      cache: memoryCacheStore(),
+      path: "gone.md",
+    })) as GithubError;
+    expect(returned).toBe(error);
+    expect("suggestions" in returned.details).toBe(false);
   });
 
-  it("caps the sibling list at 8 names", async () => {
+  it("caps the ranked sibling list at 5 names in both the hint and suggestions", async () => {
     const store = memoryCacheStore();
     await seedCacheTree(store, "abc", ROOT_URL, {
       tree: Array.from({ length: 12 }, (_, index) => ({ path: `f${index}` })),
@@ -232,9 +279,12 @@ describe("notFoundWithHint", () => {
       cache: store,
       path: "gone.md",
     })) as GithubError;
+    //? Every f-name sits at the same distance from "gone.md", so the stable
+    //* tie-break keeps the cached order and the slice takes the first five.
     expect(result.details.hint).toBe(
-      "path \"gone.md\" not found at ref main; entries in repo root: f0, f1, f2, f3, f4, f5, f6, f7",
+      "path \"gone.md\" not found at ref main; entries in repo root: f0, f1, f2, f3, f4",
     );
+    expect(result.details.suggestions).toEqual(["f0", "f1", "f2", "f3", "f4"]);
   });
 });
 

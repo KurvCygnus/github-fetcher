@@ -169,6 +169,13 @@ describe("tool descriptions", () => {
     );
   });
 
+  it("mentions the tree empty-filter hint in the tool description", () => {
+    const tree = allTools.find((tool) => tool.name === "github_tree")!;
+    expect(tree.description).toContain(
+      "a filter that matches zero entries adds a hint to drop or widen it",
+    );
+  });
+
   it("documents the repo-scoped issue contract and keeps the code index-lag warning", () => {
     const issues = allTools.find((tool) => tool.name === "github_search_issues")!;
     expect(declaredFields(issues.description), issues.name).toEqual(

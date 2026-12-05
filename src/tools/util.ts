@@ -40,7 +40,48 @@ export function githubQuery(params: Record<string, string | number | undefined>)
   return text === "" ? "" : `?${text}`;
 }
 
-const HINT_SIBLING_LIMIT = 8;
+const HINT_SIBLING_LIMIT = 5;
+
+//? How much the Levenshtein distance shrinks when the query prefixes the
+//* candidate; floored at 0 so an exact match keeps its score of 0.
+const PREFIX_BONUS = 2;
+
+//? Classic two-row Levenshtein over the raw characters of both path strings;
+//* comparisons are case-sensitive because ref paths are compared exactly as
+//* the caller typed them.
+function distance(a: string, b: string): number {
+  let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i += 1) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j += 1) {
+      current.push(
+        Math.min(
+          (previous[j] as number) + 1,
+          (current[j - 1] as number) + 1,
+          (previous[j - 1] as number) + (a[i - 1] === b[j - 1] ? 0 : 1),
+        ),
+      );
+    }
+    previous = current;
+  }
+  return previous[b.length] as number;
+}
+
+//? Ranks cached sibling paths against the query the caller typed: an exact
+//* match first, then ascending edit distance with the prefix bonus applied,
+//* and equal scores keep the candidate's original order. Array.prototype.sort
+//* is stable on every supported Node version, so the tie-break needs no
+//* explicit index. Candidates carry full paths and keep them in the result;
+//* callers strip display prefixes if their prose needs bare names.
+export function rankPaths(query: string, candidates: string[], limit: number): string[] {
+  const scored = candidates.map((candidate) => {
+    const raw = distance(query, candidate);
+    const penalty = candidate.startsWith(query) ? Math.max(0, raw - PREFIX_BONUS) : raw;
+    return { candidate, penalty };
+  });
+  scored.sort((left, right) => left.penalty - right.penalty);
+  return scored.slice(0, Math.max(0, limit)).map((entry) => entry.candidate);
+}
 
 //? Inputs for the 404 hint builder; path is the raw (pre-encode) tool input and
 //* is undefined exactly when the failing request addressed the ref itself.
@@ -76,8 +117,10 @@ function directChildren(paths: string[], dir: string | undefined): string[] {
 //* for that dir), falls back to the ref's root listing labeled "repo root",
 //* and finally to that root listing's "?recursive=1" variant, which a recursive
 //* github_tree call caches with every path in it; the same prefix strip
-//* recovers the dir's sibling set from it. Null means no usable cache entry
-//* existed and the error stays undecorated.
+//* recovers the dir's sibling set from it. Siblings are ranked against the
+//* basename the caller typed: the prose lists the closest bare names and the
+//* structured suggestions carry the same ranking as full paths. Null means no
+//* usable cache entry existed and the error stays undecorated.
 async function buildPathHint(
   cache: CacheStore,
   authFingerprint: string,
@@ -85,11 +128,15 @@ async function buildPathHint(
   name: string,
   ref: string,
   path: string,
-): Promise<string | null> {
+): Promise<{ hint: string; suggestions: string[] } | null> {
   const separator = path.lastIndexOf("/");
   const dir = separator === -1 ? undefined : path.slice(0, separator);
+  const basename = path.slice(separator + 1);
   let names: string[] | null = null;
   let label = "repo root";
+  //? Set when the sibling names live inside a directory: suggestions must
+  //* carry full paths then, while a root listing's names already are full paths.
+  let dirPrefix: string | undefined;
   if (dir !== undefined) {
     const parentUrl = treeCacheUrl(owner, name, `${encodeURIComponent(ref)}:${encodePath(dir)}`);
     const parent = await readCachedTree(cache, cacheKey(parentUrl, authFingerprint));
@@ -98,6 +145,7 @@ async function buildPathHint(
       if (children.length > 0) {
         names = children;
         label = dir;
+        dirPrefix = dir;
       }
     }
   }
@@ -121,19 +169,31 @@ async function buildPathHint(
       if (children.length > 0) {
         names = children;
         label = dir ?? "repo root";
+        dirPrefix = dir;
       }
     }
   }
   if (names === null) return null;
-  return `path "${path}" not found at ref ${ref}; entries in ${label}: ${names.slice(0, HINT_SIBLING_LIMIT).join(", ")}`;
+  const prefix = dirPrefix;
+  const fullPaths =
+    prefix === undefined ? names : names.map((sibling) => `${prefix}/${sibling}`);
+  const ranked = rankPaths(basename, fullPaths, HINT_SIBLING_LIMIT);
+  //? The prose keeps bare sibling names (the label already names the dir);
+  //* suggestions carry the ranked full paths as given by rankPaths.
+  const proseNames = ranked.map((full) => full.slice(prefix === undefined ? 0 : prefix.length + 1));
+  return {
+    hint: `path "${path}" not found at ref ${ref}; entries in ${label}: ${proseNames.join(", ")}`,
+    suggestions: ranked,
+  };
 }
 
 //? 404 recovery for github_file and github_tree: decorate a not_found error
 //* with a hint built from the LOCAL cache only, so no upstream call can be
 //* triggered here. A ref-level miss (path undefined) carries the branch/tag
-//* advice without any cache read; a path miss lists cached sibling names.
-//* Everything else — other codes, other error types, absent cache, cache miss,
-//* even a hint-building failure — returns the original error object untouched.
+//* advice without any cache read and stays hint-only; a path miss lists the
+//* ranked cached sibling names in the hint and adds suggestions. Everything
+//* else - other codes, other error types, absent cache, cache miss, even a
+//* hint-building failure - returns the original error object untouched.
 export async function notFoundWithHint(error: unknown, params: NotFoundHintParams): Promise<unknown> {
   if (!(error instanceof GithubError) || error.code !== "not_found") return error;
   const { cache, authFingerprint, owner, name, ref, path } = params;
@@ -144,14 +204,18 @@ export async function notFoundWithHint(error: unknown, params: NotFoundHintParam
     });
   }
   if (cache === undefined) return error;
-  let hint: string | null;
+  let built: { hint: string; suggestions: string[] } | null;
   try {
-    hint = await buildPathHint(cache, authFingerprint, owner, name, ref, path);
+    built = await buildPathHint(cache, authFingerprint, owner, name, ref, path);
   } catch {
     return error;
   }
-  if (hint === null) return error;
-  return new GithubError(error.code, error.message, { ...error.details, hint });
+  if (built === null) return error;
+  return new GithubError(error.code, error.message, {
+    ...error.details,
+    hint: built.hint,
+    suggestions: built.suggestions,
+  });
 }
 
 export function truncateText(text: string, max: number): { text: string; truncated: boolean } {

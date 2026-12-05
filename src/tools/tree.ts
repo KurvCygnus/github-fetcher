@@ -103,7 +103,7 @@ export const treeTool = defineTool({
   name: "github_tree",
   title: "GitHub tree",
   description:
-    "List files and directories in a repository at a ref, using the git trees API. Use recursive=true only when the full tree is needed; a glob containing / or ** implies recursion unless recursive is explicitly false. path_prefix filters entry paths by literal prefix and is applied with glob before max_entries. max_bytes (default 2 MiB, max 16 MiB) clips the raw response locally; local clipping, the entry cap, and GitHub truncation all set truncated while api_truncated stays upstream-only, and a clipped response's hint names max_bytes. summary_only drops entries and returned_entries and answers with total_bytes plus top_dirs totals for the full tree instead; a recursive timeout degrades to one top-level retry with degraded:true and a hint. Returns {ref, path, entries[{path, type, size, sha}], total_entries, returned_entries, summary, truncated, api_truncated}.",
+    "List files and directories in a repository at a ref, using the git trees API. Use recursive=true only when the full tree is needed; a glob containing / or ** implies recursion unless recursive is explicitly false. path_prefix filters entry paths by literal prefix and is applied with glob before max_entries; a filter that matches zero entries adds a hint to drop or widen it. max_bytes (default 2 MiB, max 16 MiB) clips the raw response locally; local clipping, the entry cap, and GitHub truncation all set truncated while api_truncated stays upstream-only, and a clipped response's hint names max_bytes. summary_only drops entries and returned_entries and answers with total_bytes plus top_dirs totals for the full tree instead; a recursive timeout degrades to one top-level retry with degraded:true and a hint. Returns {ref, path, entries[{path, type, size, sha}], total_entries, returned_entries, summary, truncated, api_truncated}.",
   inputSchema: {
     repo: z.string().describe("Repository in owner/name form"),
     ref: z.string().optional().describe("Branch, tag, or commit; defaults to the repository default branch"),
@@ -236,9 +236,20 @@ export const treeTool = defineTool({
     //* mirrors only GitHub's own flag from the response.
     const apiTruncated = data.truncated === true;
     const truncated = locallyClipped || locallyTruncated || apiTruncated;
+    //? Zero matches under an active filter is its own recoverable state: the
+    //* hint is prose-only (no structured suggestions). summary_only never
+    //* applies the filters, so it never reports their emptiness either.
+    const filterHint =
+      !input.summary_only &&
+      matched.length === 0 &&
+      (input.glob !== undefined || input.path_prefix !== undefined)
+        ? `no entries matched glob "${input.glob ?? "*"}" under prefix "${input.path_prefix ?? "repo root"}"; drop the filter or widen it`
+        : undefined;
     //* The degraded hint wins because the caller asked for a recursive listing
     //* and got top-level entries; the max_bytes hint wins over the two
-    //* truncation hints because clipping can hide the true entry count.
+    //* truncation hints because clipping can hide the true entry count; the
+    //* empty-filter hint comes last because truncation states carry more
+    //* signal about what the caller actually received.
     const hint = degraded
       ? DEGRADED_HINT
       : locallyClipped
@@ -247,7 +258,7 @@ export const treeTool = defineTool({
           ? locallyTruncated && !apiTruncated
             ? "increase max_entries or narrow path/ref"
             : "narrow path/ref; GitHub truncated the tree"
-          : undefined;
+          : filterHint;
     const base = {
       ref,
       path: normalizedPath ?? null,
