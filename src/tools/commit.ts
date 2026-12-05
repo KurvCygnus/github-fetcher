@@ -33,7 +33,7 @@ export const commitTool = defineTool({
   name: "github_commit",
   title: "GitHub commit",
   description:
-    "Read one commit: message, author, additions/deletions, and the changed files with bounded patches. github_commits lists commits; this reads one in full. Costs 1 core call. Returns {repo, sha, author, date, message, additions, deletions, files, files_truncated, meta}.",
+    "Read one commit: message, author, additions/deletions, and the changed files with bounded patches. github_commits lists commits; this reads one in full. Costs 1 core call. timeout_ms overrides the per-request window. Returns {repo, sha, author, date, message, additions, deletions, files, files_truncated, meta}.",
   inputSchema: {
     repo: z.string().describe("Repository in owner/name form"),
     ref: z
@@ -42,6 +42,7 @@ export const commitTool = defineTool({
       .describe(
         "Commit sha, branch, or tag; defaults to the pinned ref when one exists, otherwise the repository default branch",
       ),
+    timeout_ms: z.number().int().min(1000).max(60000).optional().describe("Per-request timeout in milliseconds, 1000-60000, default 30000; sequential requests each get the full window"),
     fresh: z.boolean().optional().describe("Bypass the local cache"),
   },
   annotations: {
@@ -64,7 +65,7 @@ export const commitTool = defineTool({
     const ref = input.ref ?? usedPinned ?? "HEAD";
     const result = await ctx.client.api<CommitDetailResponse>(
       `/repos/${owner}/${name}/commits/${encodeURIComponent(ref)}`,
-      { fresh: input.fresh, cacheTtlMs: 300_000 },
+      { fresh: input.fresh, cacheTtlMs: 300_000, timeoutMs: input.timeout_ms },
     );
     const { data } = result;
     const meta = responseMeta(result, 1);

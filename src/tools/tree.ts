@@ -103,7 +103,7 @@ export const treeTool = defineTool({
   name: "github_tree",
   title: "GitHub tree",
   description:
-    "List files and directories in a repository at a ref, using the git trees API. Use recursive=true only when the full tree is needed; a glob containing / or ** implies recursion unless recursive is explicitly false. path_prefix filters entry paths by literal prefix and is applied with glob before max_entries; a filter that matches zero entries adds a hint to drop or widen it. max_bytes (default 2 MiB, max 16 MiB) clips the raw response locally; local clipping, the entry cap, and GitHub truncation all set truncated while api_truncated stays upstream-only, and a clipped response's hint names max_bytes. summary_only drops entries and returned_entries and answers with total_bytes plus top_dirs totals for the full tree instead; a recursive timeout degrades to one top-level retry with degraded:true and a hint. Returns {ref, path, entries[{path, type, size, sha}], total_entries, returned_entries, summary, truncated, api_truncated}.",
+    "List files and directories in a repository at a ref, using the git trees API. Use recursive=true only when the full tree is needed; a glob containing / or ** implies recursion unless recursive is explicitly false. path_prefix filters entry paths by literal prefix and is applied with glob before max_entries; a filter that matches zero entries adds a hint to drop or widen it. max_bytes (default 2 MiB, max 16 MiB) clips the raw response locally; local clipping, the entry cap, and GitHub truncation all set truncated while api_truncated stays upstream-only, and a clipped response's hint names max_bytes. summary_only drops entries and returned_entries and answers with total_bytes plus top_dirs totals for the full tree instead; a recursive timeout degrades to one top-level retry with degraded:true and a hint. timeout_ms overrides the per-request window and rides the degraded retry too. Returns {ref, path, entries[{path, type, size, sha}], total_entries, returned_entries, summary, truncated, api_truncated}.",
   inputSchema: {
     repo: z.string().describe("Repository in owner/name form"),
     ref: z.string().optional().describe("Branch, tag, or commit; defaults to the repository default branch"),
@@ -113,6 +113,7 @@ export const treeTool = defineTool({
     recursive: z.boolean().optional().describe("Return the complete tree recursively"),
     max_entries: z.number().int().min(1).max(10000).optional().describe("Maximum entries returned, 1-10000, default 1000"),
     max_bytes: z.number().int().min(1).max(16 * 1024 * 1024).optional().describe("Maximum raw response bytes to keep, default 2 MiB, max 16 MiB; local clipping sets truncated with a max_bytes hint"),
+    timeout_ms: z.number().int().min(1000).max(60000).optional().describe("Per-request timeout in milliseconds, 1000-60000, default 30000; sequential requests each get the full window"),
     summary_only: z.boolean().optional().describe("Omit entries and return total_bytes plus top_dirs for the full tree instead; max_entries, path_prefix, and glob are ignored; use with recursive: true"),
     fresh: z.boolean().optional().describe("Bypass the local cache"),
   },
@@ -149,6 +150,7 @@ export const treeTool = defineTool({
         return await ctx.client.apiRaw(`/repos/${owner}/${name}/git/trees/${treeish}${query}`, {
           fresh: input.fresh,
           cacheTtlMs: 600_000,
+          timeoutMs: input.timeout_ms,
         });
       } catch (error) {
         //? 404 recovery: hints come from the local cache only, so no upstream

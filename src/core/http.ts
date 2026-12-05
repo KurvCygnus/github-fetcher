@@ -22,6 +22,7 @@ export interface HttpResponse {
 export interface HttpGetOptions {
   accept?: string;
   headers?: Record<string, string>;
+  timeoutMs?: number | undefined;
 }
 
 export interface HttpClientOptions {
@@ -188,11 +189,14 @@ export class HttpClient {
     //* @types/node pins undici-types ~8.9 while the undici package is 8.12; the two Dispatcher
     //* copies are not mutually assignable (compose overload variance), so the ProxyAgent can
     //* only reach RequestInit's dispatcher slot through a cast to the exact target prop type.
+    //* Per-request window: a per-call timeoutMs override replaces the config
+    //* budget for this fetch alone, while retries build a fresh signal with the
+    //* same override so each sequential request gets the full window.
     return fetchImpl(url, {
       method: "GET",
       headers,
       redirect: "manual",
-      signal: AbortSignal.timeout(this.options.config.timeoutMs),
+      signal: AbortSignal.timeout(options.timeoutMs ?? this.options.config.timeoutMs),
       ...(route === "proxy"
         ? {
             dispatcher: this.getAgent() as unknown as Dispatcher & NonNullable<RequestInit["dispatcher"]>,

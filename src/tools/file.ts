@@ -12,7 +12,7 @@ export const fileTool = defineTool({
   name: "github_file",
   title: "GitHub file",
   description:
-    "Read one file at a ref. Returns UTF-8 text when possible, never binary bytes, and reports sha, size, and truncation. Returns {repo, path, ref, sha, size, encoding, content, binary, truncated, start_line, end_line, total_lines}.",
+    "Read one file at a ref. Returns UTF-8 text when possible, never binary bytes, and reports sha, size, and truncation. timeout_ms overrides the per-request window. Returns {repo, path, ref, sha, size, encoding, content, binary, truncated, start_line, end_line, total_lines}.",
   inputSchema: {
     repo: z.string().describe("Repository in owner/name form"),
     path: z.string().describe("File path inside the repository"),
@@ -20,6 +20,7 @@ export const fileTool = defineTool({
     start_line: z.number().int().min(1).optional().describe("First line to return, 1-based; defaults to 1"),
     end_line: z.number().int().min(1).optional().describe("Last line to return, inclusive; defaults to the file end"),
     max_bytes: z.number().int().min(1).optional().describe("Per-call byte budget for the returned text; defaults to GITHUB_MCP_MAX_FILE_BYTES"),
+    timeout_ms: z.number().int().min(1000).max(60000).optional().describe("Per-request timeout in milliseconds, 1000-60000, default 30000; sequential requests each get the full window"),
     fresh: z.boolean().optional().describe("Bypass the local cache"),
   },
   annotations: {
@@ -47,7 +48,7 @@ export const fileTool = defineTool({
     try {
       contents = await ctx.client.api<ContentsPayload | ContentsPayload[]>(
         `/repos/${owner}/${name}/contents/${path}${githubQuery({ ref })}`,
-        { fresh: input.fresh, cacheTtlMs: 300_000 },
+        { fresh: input.fresh, cacheTtlMs: 300_000, timeoutMs: input.timeout_ms },
       );
     } catch (error) {
       //? 404 recovery: sibling hints come from the local cache only, so this
@@ -82,7 +83,7 @@ export const fileTool = defineTool({
     //? decodeContents collapses binary bytes to null, so the binary exit sizes
     //* itself from the payload's size field, which GitHub keeps equal to the
     //* decoded byte length.
-    const bytes = await decodeContents(ctx, data);
+    const bytes = await decodeContents(ctx, data, { timeoutMs: input.timeout_ms });
     if (bytes === null) {
       return {
         repo: `${owner}/${name}`,

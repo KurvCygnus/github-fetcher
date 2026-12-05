@@ -264,4 +264,17 @@ describe("github_commit", () => {
     await commitTool.handler({ repo: REPO, ref: "feature/x" }, ctxFor(client));
     expect(client.api).toHaveBeenCalledWith("/repos/o/r/commits/feature%2Fx", expect.anything());
   });
+
+  it("passes timeout_ms to the api call", async () => {
+    const client = clientFor(commitPayload);
+    await commitTool.handler(
+      { repo: REPO, ref: "main", timeout_ms: 1234 },
+      ctxFor(client),
+    );
+    expect(client.api).toHaveBeenCalledWith("/repos/o/r/commits/main", {
+      fresh: undefined,
+      cacheTtlMs: 300_000,
+      timeoutMs: 1234,
+    });
+  });
 });

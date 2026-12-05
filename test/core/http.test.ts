@@ -208,4 +208,36 @@ describe("HttpClient", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(sleep).not.toHaveBeenCalled();
   });
+
+  //? The per-call timeoutMs override rides the per-request AbortSignal, so every
+  //* attempt (including retries) gets its own window instead of sharing the
+  //* config budget across a whole logical call.
+  it("attaches an AbortSignal and honors a per-call timeoutMs override", async () => {
+    const fetchImpl = vi.fn<FetchLike>(async () => jsonResponse({ ok: true }));
+    const { client } = makeClient(fetchImpl);
+    await client.get("https://api.github.com/repos/a/b", { timeoutMs: 1234 });
+    expect(fetchImpl.mock.calls[0]![1]?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("builds a default abort signal when no per-call override is given", async () => {
+    const fetchImpl = vi.fn<FetchLike>(async () => jsonResponse({ ok: true }));
+    const { client } = makeClient(fetchImpl);
+    await client.get("https://api.github.com/repos/a/b");
+    expect(fetchImpl.mock.calls[0]![1]?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  //? Real timers: the mock never resolves and only rejects when the signal
+  //* aborts, so the rejection proves the override window actually fires.
+  it("aborts a hung request when the per-call timeoutMs window elapses", async () => {
+    const fetchImpl = vi.fn<FetchLike>(
+      (_url: string | URL, init?: RequestInit) =>
+        new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+        }),
+    );
+    const { client } = makeClient(fetchImpl);
+    await expect(client.get("https://api.github.com/repos/a/b", { timeoutMs: 50 })).rejects.toThrow(
+      /timeout/i,
+    );
+  });
 });

@@ -60,6 +60,38 @@ describe("github_file", () => {
     });
   });
 
+  //? The per-call override rides both legs of a download_url read: the contents
+  //* api call and the raw fetch that retrieves the bytes.
+  it("passes timeout_ms to the contents call and the raw download leg", async () => {
+    const url = "https://raw.githubusercontent.com/octocat/Hello-World/main/README.md";
+    const downloadPayload = {
+      ...contents("ignored"),
+      encoding: "none",
+      content: undefined,
+      download_url: url,
+    };
+    const client = {
+      api: vi.fn(async () => ({
+        data: downloadPayload,
+        headers: new Headers(),
+        status: 200,
+        contentType: "application/json",
+        cache: { state: "miss" },
+      })),
+      apiRaw: vi.fn(),
+      raw: vi.fn(async () => new TextEncoder().encode("raw body")),
+    } as unknown as GitHubApi;
+    await fileTool.handler(
+      { repo: REPO, path: "README.md", ref: "main", timeout_ms: 1234 },
+      { client, config: makeConfig(), authFingerprint: "abc" },
+    );
+    expect(client.api).toHaveBeenCalledWith(
+      `/repos/${REPO}/contents/README.md?ref=main`,
+      { fresh: undefined, cacheTtlMs: 300_000, timeoutMs: 1234 },
+    );
+    expect(client.raw).toHaveBeenCalledWith(url, { timeoutMs: 1234 });
+  });
+
   //* calls counts client invocations, so a warm cache hit still reports one
   //* call even though no upstream request was spent.
   it("reports cache hit with one client invocation on a warm read", async () => {

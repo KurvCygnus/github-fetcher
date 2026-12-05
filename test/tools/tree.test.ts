@@ -256,6 +256,38 @@ describe("github_tree", () => {
     expect(truncatedSnapshot.hint).toBe("recursive listing timed out; returning top-level entries");
   });
 
+  it("carries a per-call timeout_ms override on the recursive request", async () => {
+    const client = rawClient(fixture);
+    await treeTool.handler(
+      { repo: "octocat/Hello-World", ref: "main", recursive: true, timeout_ms: 1234 },
+      { client, config: makeConfig(), authFingerprint: "abc" },
+    );
+    expect(client.apiRaw).toHaveBeenCalledWith(
+      "/repos/octocat/Hello-World/git/trees/main?recursive=1",
+      { fresh: undefined, cacheTtlMs: 600_000, timeoutMs: 1234 },
+    );
+  });
+
+  //? Both legs of the degraded path inherit the override: the timed-out
+  //* recursive call and the top-level retry share fetchTree's options object.
+  it("carries the per-call timeout_ms override into the degraded retry", async () => {
+    const client = degradedClient(fixture);
+    await treeTool.handler(
+      { repo: "octocat/Hello-World", ref: "main", recursive: true, timeout_ms: 1234 },
+      { client, config: makeConfig(), authFingerprint: "abc" },
+    );
+    expect(client.apiRaw).toHaveBeenNthCalledWith(
+      1,
+      "/repos/octocat/Hello-World/git/trees/main?recursive=1",
+      { fresh: undefined, cacheTtlMs: 600_000, timeoutMs: 1234 },
+    );
+    expect(client.apiRaw).toHaveBeenNthCalledWith(2, "/repos/octocat/Hello-World/git/trees/main", {
+      fresh: undefined,
+      cacheTtlMs: 600_000,
+      timeoutMs: 1234,
+    });
+  });
+
   it("propagates non-timeout failures and a timing-out retry untouched", async () => {
     const refused = new GithubError("network", "connection refused");
     const refusedClient = {

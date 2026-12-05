@@ -377,4 +377,51 @@ describe("github_commits", () => {
     expect(new URL(`https://api.github.com${urls[1]}`).searchParams.get("page")).toBe("4");
     expect(output).toMatchObject({ page: 4, pages_in_history: 4, has_more: false, next_page: null });
   });
+
+  it("passes timeout_ms to the default single-call listing", async () => {
+    const client = makeClientWith(twoCommits);
+    await commitsTool.handler(
+      { repo: "o/r", timeout_ms: 1234 },
+      { client, config: makeConfig(), authFingerprint: "abc" },
+    );
+    expect(client.api).toHaveBeenCalledWith("/repos/o/r/commits?page=1&per_page=20", {
+      fresh: undefined,
+      cacheTtlMs: 120_000,
+      timeoutMs: 1234,
+    });
+  });
+
+  //? The tail walk reuses the shared options object, so the override must ride
+  //* both the page-1 probe and the direct last-page fetch.
+  it("passes timeout_ms to both calls of a first: true listing", async () => {
+    const client = {
+      api: vi.fn(async (url: string) => ({
+        data: [commit(url.includes("page=3") ? "ccccccc" : "aaaaaaa")],
+        headers: new Headers({
+          link: url.includes("page=3")
+            ? '<https://api.github.com/repos/o/r/commits?page=2>; rel="prev"'
+            : '<https://api.github.com/repos/o/r/commits?page=2>; rel="next", <https://api.github.com/repos/o/r/commits?page=3>; rel="last"',
+        }),
+        status: 200,
+        contentType: "application/json",
+        cache: { state: "miss" },
+      })),
+      apiRaw: vi.fn(),
+      raw: vi.fn(),
+    } as unknown as GitHubApi;
+    await commitsTool.handler(
+      { repo: "o/r", first: true, timeout_ms: 1234 },
+      { client, config: makeConfig(), authFingerprint: "abc" },
+    );
+    expect(client.api).toHaveBeenNthCalledWith(1, "/repos/o/r/commits?page=1&per_page=20", {
+      fresh: undefined,
+      cacheTtlMs: 120_000,
+      timeoutMs: 1234,
+    });
+    expect(client.api).toHaveBeenNthCalledWith(2, "/repos/o/r/commits?page=3&per_page=20", {
+      fresh: undefined,
+      cacheTtlMs: 120_000,
+      timeoutMs: 1234,
+    });
+  });
 });

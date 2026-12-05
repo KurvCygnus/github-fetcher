@@ -150,7 +150,7 @@ export const fileGrepTool = defineTool({
   name: "github_file_grep",
   title: "GitHub file grep",
   description:
-    "Search a single file's text with a regular expression and get line numbers with context. Cache-first: a warm cache costs zero upstream calls; a miss costs 1 core call. Use github_search_code for repo-wide or cross-repo search (30 requests/minute, GitHub index lag). Matching runs in a worker thread with a 2000 ms (default; GITHUB_MCP_GREP_TIMEOUT_MS) time budget; overruns degrade to matches_truncated instead of blocking the session. Returns {repo, path, ref, pattern, total_lines, matches, matches_truncated, meta}; an overrun returns no matches and carries hint instead.",
+    "Search a single file's text with a regular expression and get line numbers with context. Cache-first: a warm cache costs zero upstream calls; a miss costs 1 core call. Use github_search_code for repo-wide or cross-repo search (30 requests/minute, GitHub index lag). Matching runs in a worker thread with a 2000 ms (default; GITHUB_MCP_GREP_TIMEOUT_MS) time budget; overruns degrade to matches_truncated instead of blocking the session. timeout_ms overrides the per-request window for the contents fetch, never the worker budget. Returns {repo, path, ref, pattern, total_lines, matches, matches_truncated, meta}; an overrun returns no matches and carries hint instead.",
   inputSchema: {
     repo: z.string().describe("Repository in owner/name form"),
     path: z.string().describe("File path inside the repository"),
@@ -173,6 +173,7 @@ export const fileGrepTool = defineTool({
       .optional()
       .describe("Maximum number of matches to return; defaults to 50; matches_truncated reports more remained"),
     ref: z.string().optional().describe("Branch, tag, or commit; defaults to the repository default branch"),
+    timeout_ms: z.number().int().min(1000).max(60000).optional().describe("Per-request timeout in milliseconds, 1000-60000, default 30000; sequential requests each get the full window"),
     fresh: z.boolean().optional().describe("Bypass the local cache"),
   },
   annotations: {
@@ -211,7 +212,7 @@ export const fileGrepTool = defineTool({
     const calls = (input.ref || pinned ? 0 : 1) + 1;
     const contents = await ctx.client.api<ContentsPayload | ContentsPayload[]>(
       `/repos/${owner}/${name}/contents/${path}${githubQuery({ ref })}`,
-      { fresh: input.fresh, cacheTtlMs: 300_000 },
+      { fresh: input.fresh, cacheTtlMs: 300_000, timeoutMs: input.timeout_ms },
     );
     const { data } = contents;
     const meta = responseMeta(contents, calls);

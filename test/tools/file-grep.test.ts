@@ -473,4 +473,18 @@ describe("github_file_grep", () => {
     );
     expect("pinned_sha" in output).toBe(false);
   });
+
+  //? The override applies to the contents fetch only: the grep worker budget
+  //* stays governed by its own config knob and never sees timeout_ms.
+  it("passes timeout_ms to the contents call", async () => {
+    const client = clientFor(contents("notes.txt", TEN_LINES));
+    await fileGrepTool.handler(
+      { repo: REPO, path: "notes.txt", pattern: "find", ref: "main", timeout_ms: 1234 },
+      ctxFor(client),
+    );
+    expect(client.api).toHaveBeenCalledWith(
+      `/repos/${REPO}/contents/notes.txt?ref=main`,
+      { fresh: undefined, cacheTtlMs: 300_000, timeoutMs: 1234 },
+    );
+  });
 });

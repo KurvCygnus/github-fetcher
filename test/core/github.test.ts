@@ -427,4 +427,49 @@ describe("GithubClient", () => {
     expect(badRemaining.quota).toBeUndefined();
     expect(get).toHaveBeenCalledTimes(2);
   });
+
+  //? Per-call timeout override: the value must reach the http layer verbatim so
+  //* each upstream request gets its own abort window.
+  it("passes a per-call timeoutMs override through api()", async () => {
+    const { client, get } = harness();
+    get.mockResolvedValueOnce(
+      httpResponse(200, JSON.stringify({ n: 1 }), { "content-type": "application/json" }),
+    );
+    await client.api<{ n: number }>("/repos/a/b", { timeoutMs: 1234 });
+    expect(get.mock.calls[0]![1]).toMatchObject({ timeoutMs: 1234 });
+  });
+
+  //? Exact-optional hygiene: an absent override must add the key nowhere, so
+  //* the http options object stays byte-identical to the pre-override shape.
+  it("adds no timeoutMs key when the api() options omit it", async () => {
+    const { client, get } = harness();
+    get.mockResolvedValueOnce(
+      httpResponse(200, JSON.stringify({ n: 1 }), { "content-type": "application/json" }),
+    );
+    await client.api<{ n: number }>("/repos/a/b", {});
+    expect(get.mock.calls[0]![1]).not.toHaveProperty("timeoutMs");
+  });
+
+  it("passes a per-call timeoutMs override through apiRaw()", async () => {
+    const { client, get } = harness();
+    get.mockResolvedValueOnce(
+      httpResponse(200, JSON.stringify({ ok: true }), { "content-type": "application/json" }),
+    );
+    await client.apiRaw("/repos/a/b", { timeoutMs: 1234 });
+    expect(get.mock.calls[0]![1]).toMatchObject({ timeoutMs: 1234 });
+  });
+
+  it("passes a per-call timeoutMs override through raw()", async () => {
+    const { client, get } = harness();
+    get.mockResolvedValueOnce({
+      status: 200,
+      headers: new Headers({ "content-type": "application/octet-stream" }),
+      body: new TextEncoder().encode("bytes"),
+      url: "https://raw.githubusercontent.com/octocat/Hello-World/main/x.bin",
+    });
+    await client.raw("https://raw.githubusercontent.com/octocat/Hello-World/main/x.bin", {
+      timeoutMs: 1234,
+    });
+    expect(get.mock.calls[0]![1]).toMatchObject({ timeoutMs: 1234 });
+  });
 });

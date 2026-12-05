@@ -44,6 +44,21 @@ describe("decodeContents", () => {
     expect(client.raw).toHaveBeenCalledWith(url);
   });
 
+  //? The raw leg honors the same per-call override as the api leg: the options
+  //* flow decodeContents -> raw -> http.get untouched.
+  it("forwards a per-call timeoutMs override to the raw download", async () => {
+    const url = "https://raw.githubusercontent.com/octocat/Hello-World/main/docs/notes.md";
+    const rawBytes = new TextEncoder().encode("raw body");
+    const client = makeRawClient(rawBytes);
+    const bytes = await decodeContents(
+      { client },
+      payload({ encoding: "none", download_url: url }),
+      { timeoutMs: 1234 },
+    );
+    expect(bytes).toEqual(rawBytes);
+    expect(client.raw).toHaveBeenCalledWith(url, { timeoutMs: 1234 });
+  });
+
   it("rejects with unsupported when neither branch is readable", async () => {
     const client = makeClientWith({});
     let failure: unknown;

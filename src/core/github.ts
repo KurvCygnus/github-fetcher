@@ -11,6 +11,7 @@ export interface ApiOptions {
   cacheTtlMs?: number | undefined;
   accept?: string | undefined;
   headers?: Record<string, string> | undefined;
+  timeoutMs?: number | undefined;
 }
 
 export interface CacheOutcome {
@@ -79,8 +80,8 @@ export interface RawApiResult {
 
 export interface GitHubApi {
   api<T>(path: string, options?: ApiOptions): Promise<ApiResult<T>>;
-  apiRaw(path: string, options?: { fresh?: boolean | undefined; cacheTtlMs?: number | undefined }): Promise<RawApiResult>;
-  raw(url: string): Promise<Uint8Array>;
+  apiRaw(path: string, options?: { fresh?: boolean | undefined; cacheTtlMs?: number | undefined; timeoutMs?: number | undefined }): Promise<RawApiResult>;
+  raw(url: string, options?: { timeoutMs?: number | undefined }): Promise<Uint8Array>;
 }
 
 export interface GithubClientOptions {
@@ -169,13 +170,14 @@ export class GithubClient implements GitHubApi {
     }
   }
 
-  async apiRaw(path: string, options: { fresh?: boolean | undefined; cacheTtlMs?: number | undefined } = {}): Promise<RawApiResult> {
+  async apiRaw(path: string, options: { fresh?: boolean | undefined; cacheTtlMs?: number | undefined; timeoutMs?: number | undefined } = {}): Promise<RawApiResult> {
     validateApiPath(path);
     const url = `https://api.github.com${path}`;
     const result = await this.fetchCached(url, {
       accept: "application/vnd.github+json",
       fresh: options.fresh,
       cacheTtlMs: options.cacheTtlMs,
+      timeoutMs: options.timeoutMs,
     });
     return {
       bytes: result.bytes,
@@ -187,7 +189,7 @@ export class GithubClient implements GitHubApi {
     };
   }
 
-  async raw(url: string): Promise<Uint8Array> {
+  async raw(url: string, options: { timeoutMs?: number | undefined } = {}): Promise<Uint8Array> {
     //* Host guard: the trailing slash rejects lookalike hosts, so raw bytes can
     //* only come from raw.githubusercontent.com.
     if (!url.startsWith("https://raw.githubusercontent.com/")) {
@@ -195,6 +197,7 @@ export class GithubClient implements GitHubApi {
     }
     const response = await this.options.http.get(url, {
       accept: "application/octet-stream",
+      ...(options.timeoutMs !== undefined && { timeoutMs: options.timeoutMs }),
     });
     return response.body;
   }
@@ -226,8 +229,11 @@ export class GithubClient implements GitHubApi {
 
     //? HttpGetOptions.accept rejects an explicit undefined under exactOptionalPropertyTypes;
     //? omitting it is behavior-identical because HttpClient defaults to the same accept header.
+    //? The timeoutMs spread keeps an absent override out of the http options entirely,
+    //* so the per-request window falls back to the config budget untouched.
     const response = await this.options.http.get(url, {
       ...(options.accept !== undefined && { accept: options.accept }),
+      ...(options.timeoutMs !== undefined && { timeoutMs: options.timeoutMs }),
       headers,
     });
 

@@ -19,7 +19,7 @@ export const commitsTool = defineTool({
   name: "github_commits",
   title: "GitHub commits",
   description:
-    "List commits on a ref, optionally filtered by path, author, or date range. Returns short sha, message, author, and date; max_message_chars truncates each message. Returns {items[{sha, short_sha, message, author{name, email, login}, date, url}], page, per_page, has_more, next_page}.",
+    "List commits on a ref, optionally filtered by path, author, or date range. Returns short sha, message, author, and date; max_message_chars truncates each message. timeout_ms overrides the per-request window and applies to every request a listing makes. Returns {items[{sha, short_sha, message, author{name, email, login}, date, url}], page, per_page, has_more, next_page}.",
   inputSchema: {
     repo: z.string().describe("Repository in owner/name form"),
     ref: z.string().optional().describe("Branch, tag, or commit; defaults to the repository default branch"),
@@ -36,6 +36,7 @@ export const commitsTool = defineTool({
       .min(1)
       .optional()
       .describe("Truncate each commit message to this many UTF-8 bytes"),
+    timeout_ms: z.number().int().min(1000).max(60000).optional().describe("Per-request timeout in milliseconds, 1000-60000, default 30000; sequential requests each get the full window"),
     fresh: z.boolean().optional().describe("Bypass the local cache"),
   },
   annotations: {
@@ -68,7 +69,7 @@ export const commitsTool = defineTool({
         page,
         per_page: perPage,
       });
-    const options = { fresh: input.fresh, cacheTtlMs: 120_000 };
+    const options = { fresh: input.fresh, cacheTtlMs: 120_000, timeoutMs: input.timeout_ms };
     const mapItems = (data: CommitResponse[]) =>
       data.map((commit) => ({
         sha: commit.sha,
