@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { RawApiResult } from "../core/github.js";
-import { GithubError } from "../core/errors.js";
+import { GithubError, guidedError } from "../core/errors.js";
 import { defineTool } from "./define.js";
 import { responseMeta } from "./meta.js";
 import { getPinnedRef } from "./pin.js";
@@ -197,7 +197,11 @@ export const treeTool = defineTool({
       //? JSON.parse has no schema guarantee; a non-object body would fail the
       //* tree read below, so fail early with a stable upstream error code.
       if (typeof parsed !== "object" || parsed === null) {
-        throw new GithubError("upstream", "GitHub returned invalid JSON for the tree listing");
+        throw guidedError(
+          "upstream",
+          "GitHub returned invalid JSON for the tree listing",
+          "transient upstream serialization issue; retry with fresh:true.",
+        );
       }
       data = parsed as GitTreeResponse;
     }

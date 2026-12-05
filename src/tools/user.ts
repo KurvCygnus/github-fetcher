@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ToolContext } from "../core/context.js";
-import { GithubError } from "../core/errors.js";
+import { GithubError, guidedError } from "../core/errors.js";
 import { defineTool } from "./define.js";
 import type { MetaSource } from "./meta.js";
 import { responseMeta, scarcestMeta } from "./meta.js";
@@ -324,13 +324,12 @@ export const userEventsTool = defineTool({
       });
     } catch (error) {
       //? GitHub caps the public events feed at 90 days or 300 events; only that
-      //* 422 is translated, with the hint mirrored at top level so direct callers
-      //* read it just as MCP clients read the lifted envelope field.
+      //* 422 is translated, never leaking the raw validation JSON.
       if (error instanceof GithubError && error.details.status === 422) {
-        const hint = "Use a smaller page or a more recent window.";
-        throw Object.assign(
-          new GithubError("invalid_params", "GitHub limits public events to the last 90 days or 300 events.", { hint }),
-          { hint },
+        throw guidedError(
+          "invalid_params",
+          "GitHub limits public events to the last 90 days or 300 events.",
+          "Use a smaller page or a more recent window.",
         );
       }
       throw error;

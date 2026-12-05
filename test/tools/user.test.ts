@@ -558,7 +558,8 @@ describe("github_user_events", () => {
     ).rejects.toMatchObject({
       code: "invalid_params",
       message: expect.stringContaining("90 days or 300 events"),
-      hint: expect.any(String),
+      details: { hint: "Use a smaller page or a more recent window." },
+      hint: "Use a smaller page or a more recent window.",
     });
   });
 });

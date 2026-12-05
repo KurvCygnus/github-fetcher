@@ -108,6 +108,76 @@ describe("github_file", () => {
     });
   });
 
+  it("rejects a directory hit with a guided hint", async () => {
+    const client = clientFor([contents("a\n"), contents("b\n")]);
+    await expect(
+      fileTool.handler(
+        { repo: "octocat/Hello-World", path: "docs", ref: "main" },
+        { client, config: makeConfig(), authFingerprint: "abc" },
+      ),
+    ).rejects.toMatchObject({
+      code: "invalid_params",
+      message: "path points to a directory; use github_tree",
+      details: {
+        hint: "github_tree lists directories; github_file reads one file. Retry with a concrete file path.",
+      },
+      hint: "github_tree lists directories; github_file reads one file. Retry with a concrete file path.",
+    });
+  });
+
+  it("rejects a non-file entry type with a guided hint", async () => {
+    const client = clientFor({
+      type: "symlink",
+      encoding: "base64",
+      size: 3,
+      name: "link",
+      path: "link",
+      sha: "sha3",
+      content: Buffer.from("abc").toString("base64"),
+      download_url: null,
+    });
+    await expect(
+      fileTool.handler(
+        { repo: "octocat/Hello-World", path: "link", ref: "main" },
+        { client, config: makeConfig(), authFingerprint: "abc" },
+      ),
+    ).rejects.toMatchObject({
+      code: "invalid_params",
+      message: "path is not a file",
+      details: { hint: "github_file reads files only; check the path or use github_tree." },
+      hint: "github_file reads files only; check the path or use github_tree.",
+    });
+  });
+
+  it("rejects non-UTF-8 text with a guided hint", async () => {
+    //? 0xc3 0x28 is an invalid two-byte UTF-8 sequence with no NUL byte and a
+    //* non-binary extension, so it passes looksBinary and fails only at decode.
+    const bytes = Buffer.from([0xc3, 0x28]);
+    const client = clientFor({
+      type: "file",
+      encoding: "base64",
+      size: bytes.length,
+      name: "notes.txt",
+      path: "notes.txt",
+      sha: "sha4",
+      content: bytes.toString("base64"),
+      download_url: null,
+    });
+    await expect(
+      fileTool.handler(
+        { repo: "octocat/Hello-World", path: "notes.txt", ref: "main" },
+        { client, config: makeConfig(), authFingerprint: "abc" },
+      ),
+    ).rejects.toMatchObject({
+      code: "unsupported",
+      message: "file is not valid UTF-8",
+      details: {
+        hint: "binary or non-UTF-8 file; github_file returns bytes metadata only, github_api_get(ihaveto) can fetch raw.",
+      },
+      hint: "binary or non-UTF-8 file; github_file returns bytes metadata only, github_api_get(ihaveto) can fetch raw.",
+    });
+  });
+
   it("returns the selected line range with resolved metadata", async () => {
     const client = clientFor(contents("one\ntwo\nthree\n"));
     const output = await fileTool.handler(

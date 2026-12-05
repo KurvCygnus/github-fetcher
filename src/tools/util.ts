@@ -1,13 +1,17 @@
 import { cacheKey, readCachedTree } from "../core/cache.js";
 import type { CacheStore } from "../core/cache.js";
-import { GithubError } from "../core/errors.js";
+import { GithubError, guidedError } from "../core/errors.js";
 
 //? noUncheckedIndexedAccess makes exec() capture groups string | undefined;
 //? both groups are checked in one guard instead of asserting non-null.
 export function parseRepo(repo: string): { owner: string; name: string } {
   const match = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/.exec(repo);
   if (!match || match[1] === undefined || match[2] === undefined) {
-    throw new GithubError("invalid_params", "repo must be owner/name");
+    throw guidedError(
+      "invalid_params",
+      "repo must be owner/name",
+      "repo must be in owner/name form, e.g. facebook/react.",
+    );
   }
   return { owner: match[1], name: match[2] };
 }
@@ -17,7 +21,11 @@ export function encodePath(path: string): string {
   if (trimmed === "") return "";
   const segments = trimmed.split("/");
   if (segments.some((segment) => segment === ".." || segment === "." || segment === "")) {
-    throw new GithubError("invalid_params", "path must not contain empty, . or .. segments");
+    throw guidedError(
+      "invalid_params",
+      "path must not contain empty, . or .. segments",
+      "path segments reject ., .., backslashes, and raw fragments; URL-encode special characters.",
+    );
   }
   return segments.map(encodeURIComponent).join("/");
 }

@@ -103,6 +103,27 @@ describe("github_tree", () => {
     });
   });
 
+  it("rejects a non-object tree body as upstream with a guided hint", async () => {
+    //? JSON.stringify(42) parses back to the number 42, so the non-object guard
+    //* at the parse site fires before any tree-shape access.
+    const client = rawClient(42);
+    const error = (await treeTool
+      .handler(
+        { repo: "octocat/Hello-World" },
+        { client, config: makeConfig(), authFingerprint: "abc", cache: memoryCacheStore() },
+      )
+      .catch((caught: unknown) => caught)) as GithubError;
+    expect(error).toBeInstanceOf(GithubError);
+    expect(error.code).toBe("upstream");
+    expect(error.message).toBe("GitHub returned invalid JSON for the tree listing");
+    expect(error.details.hint).toBe(
+      "transient upstream serialization issue; retry with fresh:true.",
+    );
+    expect((error as unknown as { hint: string }).hint).toBe(
+      "transient upstream serialization issue; retry with fresh:true.",
+    );
+  });
+
   function blobTree(count: number, truncated = false) {
     return {
       sha: "abc",

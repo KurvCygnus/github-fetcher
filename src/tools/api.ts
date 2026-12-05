@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { GithubError } from "../core/errors.js";
+import { GithubError, guidedError } from "../core/errors.js";
 import { defineTool } from "./define.js";
 import { responseMeta } from "./meta.js";
 import { linkFor } from "./pagination.js";
@@ -30,13 +30,9 @@ export const apiGetTool = defineTool({
   },
   async handler(input, ctx) {
     if (input.ihaveto !== true) {
-      const error = new GithubError("invalid_params", GUARD_MESSAGE, { hint: GUARD_HINT });
       //? Direct handler callers bypass the MCP/CLI Zod parse that applies the schema
       //? default, so an omitted flag arrives as undefined; default-deny it as false.
-      //? The top-level mirror keeps the hint visible to direct callers while the
-      //? MCP envelope keeps reading the same text from details.
-      Object.assign(error, { hint: GUARD_HINT });
-      throw error;
+      throw guidedError("invalid_params", GUARD_MESSAGE, GUARD_HINT);
     }
     const separator = input.path.indexOf("?");
     const pathPart = separator === -1 ? input.path : input.path.slice(0, separator);

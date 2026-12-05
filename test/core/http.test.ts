@@ -142,7 +142,11 @@ describe("HttpClient", () => {
     await expect(client.get("https://api.github.com/repos/a/missing")).rejects.toMatchObject({
       code: "not_found",
       message: "Not Found",
-      details: { status: 404, documentation_url: "https://docs.github.com/rest/releases" },
+      details: {
+        status: 404,
+        hint: "Check the path, ref, or repo arguments; a wrong branch or missing file yields this error. github_tree can list what does exist.",
+        documentation_url: "https://docs.github.com/rest/releases",
+      },
     });
   });
 

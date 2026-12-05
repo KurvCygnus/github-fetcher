@@ -1,5 +1,35 @@
 import { describe, expect, it } from "vitest";
-import { GithubError, decodeHttpErrorBody, mapHttpError } from "../../src/core/errors.js";
+import {
+  GithubError,
+  decodeHttpErrorBody,
+  guidedError,
+  mapHttpError,
+} from "../../src/core/errors.js";
+
+describe("guidedError", () => {
+  it("carries the hint in details and mirrors it at top level", () => {
+    const error = guidedError("invalid_params", "bad input", "try github_capabilities", {
+      status: 422,
+    });
+    expect(error.details.hint).toBe("try github_capabilities");
+    expect(error.details.status).toBe(422);
+    expect((error as unknown as { hint: string }).hint).toBe("try github_capabilities");
+  });
+
+  it("defaults details to just the hint", () => {
+    const error = guidedError("invalid_params", "bad input", "try github_capabilities");
+    expect(error.details).toEqual({ hint: "try github_capabilities" });
+  });
+
+  it("spreads the hint into toResult for the MCP envelope", () => {
+    const error = guidedError("invalid_params", "bad input", "try github_capabilities");
+    expect(error.toResult().error).toMatchObject({
+      code: "invalid_params",
+      message: "bad input",
+      hint: "try github_capabilities",
+    });
+  });
+});
 
 describe("GithubError", () => {
   it("serializes code, message, and details", () => {
@@ -12,25 +42,44 @@ describe("GithubError", () => {
 
 describe("mapHttpError", () => {
   it("maps 401 to auth_failed", () => {
-    expect(mapHttpError(401, "Bad credentials").code).toBe("auth_failed");
+    const error = mapHttpError(401, "Bad credentials");
+    expect(error.code).toBe("auth_failed");
+    expect(error.details.hint).toBe(
+      "The token was rejected. Run github_doctor to inspect auth, or let the server refresh from git credential store.",
+    );
   });
 
   it("maps 404 to not_found", () => {
-    expect(mapHttpError(404, "Not Found").code).toBe("not_found");
+    const error = mapHttpError(404, "Not Found");
+    expect(error.code).toBe("not_found");
+    expect(error.details.hint).toBe(
+      "Check the path, ref, or repo arguments; a wrong branch or missing file yields this error. github_tree can list what does exist.",
+    );
   });
 
   it("maps 422 to invalid_params", () => {
-    expect(mapHttpError(422, "Validation Failed").code).toBe("invalid_params");
+    const error = mapHttpError(422, "Validation Failed");
+    expect(error.code).toBe("invalid_params");
+    expect(error.details.hint).toBe(
+      "The request was structurally invalid for this endpoint; check argument combinations in github_capabilities.",
+    );
   });
 
   it("maps 500 to upstream and keeps the status", () => {
     const error = mapHttpError(500, "Server Error");
     expect(error.code).toBe("upstream");
     expect(error.details.status).toBe(500);
+    expect(error.details.hint).toBe(
+      "Transient GitHub error; retry with fresh:true or check github_rate_limit.",
+    );
   });
 
   it("maps 403 without a rate-limit reset to upstream", () => {
-    expect(mapHttpError(403, "Forbidden").code).toBe("upstream");
+    const error = mapHttpError(403, "Forbidden");
+    expect(error.code).toBe("upstream");
+    expect(error.details.hint).toBe(
+      "Transient GitHub error; retry with fresh:true or check github_rate_limit.",
+    );
   });
 
   it("maps 403 with an exhausted rate limit to rate_limited", () => {
@@ -50,6 +99,9 @@ describe("mapHttpError", () => {
     //* Without a retry-after header the seconds come from the reset epoch, which
     //* the fixture pins far in the future so the countdown stays positive.
     expect(error.details.retry_after_s).toBeGreaterThan(0);
+    expect(error.details.hint).toBe(
+      "Core quota exhausted or secondary limit hit. Wait for reset or use github_rate_limit; cache hits do not consume quota.",
+    );
   });
 
   it("prefers a numeric retry-after header over the reset epoch", () => {
@@ -57,6 +109,9 @@ describe("mapHttpError", () => {
     const error = mapHttpError(429, "Too Many Requests", headers);
     expect(error.code).toBe("rate_limited");
     expect(error.details.retry_after_s).toBe(2);
+    expect(error.details.hint).toBe(
+      "Core quota exhausted or secondary limit hit. Wait for reset or use github_rate_limit; cache hits do not consume quota.",
+    );
   });
 });
 

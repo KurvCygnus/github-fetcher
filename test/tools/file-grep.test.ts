@@ -276,6 +276,10 @@ describe("github_file_grep", () => {
     ).rejects.toMatchObject({
       code: "invalid_params",
       message: expect.stringContaining("Invalid regular expression"),
+      details: {
+        hint: "The pattern must be valid JavaScript regex syntax; test it in a REPL before grepping.",
+      },
+      hint: "The pattern must be valid JavaScript regex syntax; test it in a REPL before grepping.",
     });
     expect(client.api).not.toHaveBeenCalled();
   });
@@ -297,7 +301,78 @@ describe("github_file_grep", () => {
         { repo: "octocat/Hello-World", path: "logo.png", pattern: "anything", ref: "main" },
         ctxFor(client),
       ),
-    ).rejects.toMatchObject({ code: "invalid_params", message: "binary file; grep needs text" });
+    ).rejects.toMatchObject({
+      code: "invalid_params",
+      message: "binary file; grep needs text",
+      details: { hint: "grep needs text; binary files are rejected." },
+      hint: "grep needs text; binary files are rejected.",
+    });
+  });
+
+  it("rejects a directory hit with a guided hint", async () => {
+    const client = clientFor([contents("docs/a.txt", "one\n"), contents("docs/b.txt", "two\n")]);
+    await expect(
+      fileGrepTool.handler(
+        { repo: "octocat/Hello-World", path: "docs", pattern: "find", ref: "main" },
+        ctxFor(client),
+      ),
+    ).rejects.toMatchObject({
+      code: "invalid_params",
+      message: "path points to a directory; use github_tree",
+      details: { hint: "grep needs one text file; use github_tree to find file paths." },
+      hint: "grep needs one text file; use github_tree to find file paths.",
+    });
+  });
+
+  it("rejects a non-file entry type with a guided hint", async () => {
+    const client = clientFor({
+      type: "symlink",
+      encoding: "base64",
+      size: 3,
+      name: "link",
+      path: "link",
+      sha: "sha3",
+      content: Buffer.from("abc").toString("base64"),
+      download_url: null,
+    });
+    await expect(
+      fileGrepTool.handler(
+        { repo: "octocat/Hello-World", path: "link", pattern: "find", ref: "main" },
+        ctxFor(client),
+      ),
+    ).rejects.toMatchObject({
+      code: "invalid_params",
+      message: "path is not a file",
+      details: { hint: "grep needs one text file; check the path." },
+      hint: "grep needs one text file; check the path.",
+    });
+  });
+
+  it("rejects non-UTF-8 text with a guided hint", async () => {
+    //? 0xc3 0x28 is an invalid two-byte UTF-8 sequence with no NUL byte and a
+    //* non-binary extension, so it passes looksBinary and fails only at decode.
+    const bytes = Buffer.from([0xc3, 0x28]);
+    const client = clientFor({
+      type: "file",
+      encoding: "base64",
+      size: bytes.length,
+      name: "notes.txt",
+      path: "notes.txt",
+      sha: "sha4",
+      content: bytes.toString("base64"),
+      download_url: null,
+    });
+    await expect(
+      fileGrepTool.handler(
+        { repo: "octocat/Hello-World", path: "notes.txt", pattern: "find", ref: "main" },
+        ctxFor(client),
+      ),
+    ).rejects.toMatchObject({
+      code: "unsupported",
+      message: "file is not valid UTF-8",
+      details: { hint: "grep reads UTF-8 text only; this file uses another encoding." },
+      hint: "grep reads UTF-8 text only; this file uses another encoding.",
+    });
   });
 
   it("counts the resolveRef request in meta.calls when no explicit ref is passed", async () => {

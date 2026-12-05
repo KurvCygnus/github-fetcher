@@ -1,6 +1,6 @@
 import { Worker } from "node:worker_threads";
 import { z } from "zod";
-import { GithubError } from "../core/errors.js";
+import { GithubError, guidedError } from "../core/errors.js";
 import { withGrepSlot } from "../core/grep-queue.js";
 import { type ContentsPayload, decodeContents } from "./contents.js";
 import { defineTool } from "./define.js";
@@ -189,7 +189,11 @@ export const fileGrepTool = defineTool({
     try {
       new RegExp(input.pattern, "gm");
     } catch (error) {
-      throw new GithubError("invalid_params", error instanceof Error ? error.message : String(error));
+      throw guidedError(
+        "invalid_params",
+        error instanceof Error ? error.message : String(error),
+        "The pattern must be valid JavaScript regex syntax; test it in a REPL before grepping.",
+      );
     }
 
     const { owner, name } = parseRepo(input.repo);
@@ -212,19 +216,35 @@ export const fileGrepTool = defineTool({
     const { data } = contents;
     const meta = responseMeta(contents, calls);
     if (Array.isArray(data)) {
-      throw new GithubError("invalid_params", "path points to a directory; use github_tree");
+      throw guidedError(
+        "invalid_params",
+        "path points to a directory; use github_tree",
+        "grep needs one text file; use github_tree to find file paths.",
+      );
     }
     if (data.type !== "file") {
-      throw new GithubError("invalid_params", "path is not a file");
+      throw guidedError(
+        "invalid_params",
+        "path is not a file",
+        "grep needs one text file; check the path.",
+      );
     }
 
     const bytes = await decodeContents(ctx, data);
     if (bytes === null) {
-      throw new GithubError("invalid_params", "binary file; grep needs text");
+      throw guidedError(
+        "invalid_params",
+        "binary file; grep needs text",
+        "grep needs text; binary files are rejected.",
+      );
     }
     const decoded = decodeUtf8(bytes);
     if (decoded === null) {
-      throw new GithubError("unsupported", "file is not valid UTF-8");
+      throw guidedError(
+        "unsupported",
+        "file is not valid UTF-8",
+        "grep reads UTF-8 text only; this file uses another encoding.",
+      );
     }
     //* grep searches the same byte-clipped text github_file would return, so both
     //* tools agree on content and line numbers for files over the budget.

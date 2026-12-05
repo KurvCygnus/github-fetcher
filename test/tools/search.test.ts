@@ -362,7 +362,9 @@ describe("github_search_issues", () => {
     const ctx = { client, config: makeConfig(), authFingerprint: "abc" };
     await expect(searchIssuesTool.handler({ query: "repo:facebook/react", sort: "reactions" }, ctx)).rejects.toMatchObject({
       code: "invalid_params",
-      hint: expect.stringContaining("sort: reactions"),
+      message: "sort: reactions is unsupported for repo-scoped issue search",
+      details: { hint: "Drop repo: from query or choose another sort." },
+      hint: "Drop repo: from query or choose another sort.",
     });
     expect(client.api).not.toHaveBeenCalled();
   });
@@ -382,6 +384,7 @@ describe("github_search_issues", () => {
       code: "invalid_params",
       message: "Unsupported terms in a repo-scoped issue query.",
       details: { hint: unsupportedHint },
+      hint: unsupportedHint,
     });
     expect(client.api).not.toHaveBeenCalled();
   });
@@ -395,6 +398,7 @@ describe("github_search_issues", () => {
       code: "invalid_params",
       message: "Unsupported terms in a repo-scoped issue query.",
       details: { hint: unsupportedHint },
+      hint: unsupportedHint,
     });
     expect(client.api).not.toHaveBeenCalled();
   });

@@ -16,6 +16,9 @@ describe("github_api_get", () => {
     await expect(apiGetTool.handler(rawInput({ path: "/repos/o/r" }), ctx)).rejects.toMatchObject({
       code: "invalid_params",
       message: "github_api_get is the last-resort escape hatch for endpoints no dedicated tool covers.",
+      details: {
+        hint: "Call github_capabilities() first and use a dedicated tool when one exists. If it truly does not, pass ihaveto: true.",
+      },
       hint: "Call github_capabilities() first and use a dedicated tool when one exists. If it truly does not, pass ihaveto: true.",
     });
     await expect(apiGetTool.handler({ path: "/repos/o/r", ihaveto: false }, ctx)).rejects.toMatchObject({

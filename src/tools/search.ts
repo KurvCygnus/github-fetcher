@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { GithubError } from "../core/errors.js";
+import { GithubError, guidedError } from "../core/errors.js";
 import { defineTool } from "./define.js";
 import { responseMeta } from "./meta.js";
 import { listEnvelope, searchEnvelope } from "./pagination.js";
@@ -238,27 +238,22 @@ export const searchIssuesTool = defineTool({
     //* hence an explicit null plus repo_scoped instead of a guessed count.
     if (qualifiers.repo !== undefined) {
       if (input.sort === "reactions") {
-        const error = new GithubError("invalid_params", "sort: reactions is unsupported for repo-scoped issue search", {
-          hint: "Drop repo: from query or choose another sort.",
-        });
-        //* Direct callers read the rejection reason off error.hint without the
-        //* MCP toResult() unwrapping that lifts details.hint into the envelope.
-        Object.assign(error, { hint: error.message });
-        throw error;
+        throw guidedError(
+          "invalid_params",
+          "sort: reactions is unsupported for repo-scoped issue search",
+          "Drop repo: from query or choose another sort.",
+        );
       }
       //* The REST query carries only parsed repo/state/label qualifiers, so any
       //* leftover token would be dropped silently: the caller would believe a
       //* text filter or extra qualifier was applied when it never was. Reject
       //* instead with guidance that points at the supported qualifier set.
       if (qualifiers.remainder.trim() !== "") {
-        const error = new GithubError("invalid_params", "Unsupported terms in a repo-scoped issue query.", {
-          hint: "Repo-scoped issue search supports only repo:, state:, and label: qualifiers plus sort/order/page/per_page. Remove free text and other qualifiers, or drop repo: to use full-text search.",
-        });
-        //* Mirror the top-level hint for direct callers, matching the sort guard:
-        //* toResult() unfolds details.hint into the MCP envelope, while a direct
-        //* handler caller reads error.hint without that unwrapping step.
-        Object.assign(error, { hint: error.message });
-        throw error;
+        throw guidedError(
+          "invalid_params",
+          "Unsupported terms in a repo-scoped issue query.",
+          "Repo-scoped issue search supports only repo:, state:, and label: qualifiers plus sort/order/page/per_page. Remove free text and other qualifiers, or drop repo: to use full-text search.",
+        );
       }
       const query = githubQuery({
         state: qualifiers.state,

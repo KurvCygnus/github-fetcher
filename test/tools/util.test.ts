@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cacheKey, readCachedTree } from "../../src/core/cache.js";
 import { GithubError } from "../../src/core/errors.js";
-import { encodePath, matchGlob, notFoundWithHint, truncateText } from "../../src/tools/util.js";
+import { encodePath, matchGlob, notFoundWithHint, parseRepo, truncateText } from "../../src/tools/util.js";
 import { memoryCacheStore, seedCacheTree } from "../helpers.js";
 
 describe("truncateText", () => {
@@ -238,6 +238,34 @@ describe("notFoundWithHint", () => {
   });
 });
 
+//? toThrowError pins messages only; the helper captures the thrown error so a
+//* test can pin code and details exactly.
+function thrownBy(run: () => unknown): unknown {
+  try {
+    run();
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+}
+
+describe("parseRepo", () => {
+  it("rejects a repo outside owner/name form with a guided hint", () => {
+    const guided = thrownBy(() => parseRepo("no-slash")) as GithubError;
+    expect(guided).toBeInstanceOf(GithubError);
+    expect(guided.code).toBe("invalid_params");
+    expect(guided.message).toBe("repo must be owner/name");
+    expect(guided.details.hint).toBe("repo must be in owner/name form, e.g. facebook/react.");
+    expect((guided as unknown as { hint: string }).hint).toBe(
+      "repo must be in owner/name form, e.g. facebook/react.",
+    );
+  });
+
+  it("accepts an owner/name pair", () => {
+    expect(parseRepo("facebook/react")).toEqual({ owner: "facebook", name: "react" });
+  });
+});
+
 describe("encodePath", () => {
   //? The tree tool normalizes only a whole "." or "./" path at its own level;
   //* encodePath stays strict so ".." and mixed dot segments keep rejecting.
@@ -246,6 +274,19 @@ describe("encodePath", () => {
     expect(() => encodePath("./")).toThrow();
     expect(() => encodePath("..")).toThrow();
     expect(() => encodePath("src/../x")).toThrow();
+  });
+
+  it("rejects dot segments with a guided hint", () => {
+    const guided = thrownBy(() => encodePath("src/../x")) as GithubError;
+    expect(guided).toBeInstanceOf(GithubError);
+    expect(guided.code).toBe("invalid_params");
+    expect(guided.message).toBe("path must not contain empty, . or .. segments");
+    expect(guided.details.hint).toBe(
+      "path segments reject ., .., backslashes, and raw fragments; URL-encode special characters.",
+    );
+    expect((guided as unknown as { hint: string }).hint).toBe(
+      "path segments reject ., .., backslashes, and raw fragments; URL-encode special characters.",
+    );
   });
 });
 

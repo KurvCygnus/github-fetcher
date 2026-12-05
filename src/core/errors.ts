@@ -71,24 +71,49 @@ function rateLimitDetails(headers: Headers): Record<string, unknown> {
   return details;
 }
 
+//* Dual placement — details.hint feeds the MCP envelope, the mirrored property feeds direct callers
+export function guidedError(
+  code: ErrorCode,
+  message: string,
+  hint: string,
+  details: Record<string, unknown> = {},
+): GithubError {
+  const error = new GithubError(code, message, { ...details, hint });
+  return Object.assign(error, { hint });
+}
+
+//* Status-based recovery hints, attached by mapHttpError via guidedError; exact
+//* strings are pinned by test/core/errors.test.ts.
+const HINT_NOT_FOUND =
+  "Check the path, ref, or repo arguments; a wrong branch or missing file yields this error. github_tree can list what does exist.";
+const HINT_AUTH =
+  "The token was rejected. Run github_doctor to inspect auth, or let the server refresh from git credential store.";
+const HINT_INVALID_PARAMS =
+  "The request was structurally invalid for this endpoint; check argument combinations in github_capabilities.";
+const HINT_RATE_LIMIT =
+  "Core quota exhausted or secondary limit hit. Wait for reset or use github_rate_limit; cache hits do not consume quota.";
+const HINT_UPSTREAM = "Transient GitHub error; retry with fresh:true or check github_rate_limit.";
+
 export function mapHttpError(
   status: number,
   message: string,
   headers?: Headers,
 ): GithubError {
-  if (status === 401) return new GithubError("auth_failed", message, { status });
-  if (status === 404) return new GithubError("not_found", message, { status });
-  if (status === 422) return new GithubError("invalid_params", message, { status });
+  if (status === 401) return guidedError("auth_failed", message, HINT_AUTH, { status });
+  if (status === 404) return guidedError("not_found", message, HINT_NOT_FOUND, { status });
+  if (status === 422) {
+    return guidedError("invalid_params", message, HINT_INVALID_PARAMS, { status });
+  }
 
   if ((status === 403 || status === 429) && headers) {
     const remaining = numericHeader(headers, "x-ratelimit-remaining");
     const retryAfter = headers.get("retry-after");
     if (remaining === 0 || retryAfter !== null) {
-      return new GithubError("rate_limited", message, rateLimitDetails(headers));
+      return guidedError("rate_limited", message, HINT_RATE_LIMIT, rateLimitDetails(headers));
     }
   }
 
-  return new GithubError("upstream", message, { status });
+  return guidedError("upstream", message, HINT_UPSTREAM, { status });
 }
 
 export function toGithubError(error: unknown): GithubError {

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { GithubError } from "../core/errors.js";
+import { GithubError, guidedError } from "../core/errors.js";
 import type { ApiResult } from "../core/github.js";
 import { type ContentsPayload, decodeContents } from "./contents.js";
 import { defineTool } from "./define.js";
@@ -65,10 +65,18 @@ export const fileTool = defineTool({
     const { data } = contents;
     const meta = responseMeta(contents, calls);
     if (Array.isArray(data)) {
-      throw new GithubError("invalid_params", "path points to a directory; use github_tree");
+      throw guidedError(
+        "invalid_params",
+        "path points to a directory; use github_tree",
+        "github_tree lists directories; github_file reads one file. Retry with a concrete file path.",
+      );
     }
     if (data.type !== "file") {
-      throw new GithubError("invalid_params", "path is not a file");
+      throw guidedError(
+        "invalid_params",
+        "path is not a file",
+        "github_file reads files only; check the path or use github_tree.",
+      );
     }
 
     //? decodeContents collapses binary bytes to null, so the binary exit sizes
@@ -100,7 +108,11 @@ export const fileTool = defineTool({
 
     const text = decodeUtf8(bytes);
     if (text === null) {
-      throw new GithubError("unsupported", "file is not valid UTF-8");
+      throw guidedError(
+        "unsupported",
+        "file is not valid UTF-8",
+        "binary or non-UTF-8 file; github_file returns bytes metadata only, github_api_get(ihaveto) can fetch raw.",
+      );
     }
     //* A line is a newline-separated segment; a trailing newline produces a final
     //* empty line, following editor convention. The slice keeps the newline that
