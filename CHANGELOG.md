@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows [Semantic Versioning](https://semver.org/).
 
+## [0.7.2] - 2026-12-06
+
+### Added
+
+- `timeout_ms` input on github_file, github_tree, github_file_grep, github_commit, and github_commits: per-request abort window, 1000-60000 ms, overriding GITHUB_MCP_TIMEOUT_MS; sequential requests each get the full window.
+- Guided hints on HTTP-level errors (404/401/422/rate limits/transient upstream errors) and on common tool-layer rejections; every hint rides details.hint and the error object.
+- Close-path suggestions on github_file/github_tree 404s, ranked from the local cache with zero extra upstream calls; github_tree reports a hint when path_prefix/glob filters match nothing.
+
+### Changed
+
+- github_file's raw blob download honors timeout_ms like the API leg.
+
 ## [0.7.1] - 2026-11-23
 
 ### Fixed
